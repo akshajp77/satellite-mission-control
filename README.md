@@ -1,11 +1,10 @@
 # Satellite Mission Control
 
-A local first slice: a Python battery simulator → FastAPI telemetry → a live Next.js chart.
+A Python battery simulator → FastAPI telemetry API → Next.js scenario dashboard.
 
-## Run
+## Run locally
 
-Requires Python 3.10+ and Node.js 20.9+ (verified with Python 3.14 and Node 24).
-From this directory, install the locked Python dependencies and start one backend worker:
+Requires Python 3.10+ and Node.js 20.9+.
 
 ```sh
 python3 -m venv .venv
@@ -13,7 +12,7 @@ python3 -m venv .venv
 .venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal:
+In another terminal:
 
 ```sh
 cd frontend
@@ -21,42 +20,81 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:3000. The API is at http://127.0.0.1:8000/telemetry
-and interactive API documentation is at http://127.0.0.1:8000/docs.
-Stop each server with Ctrl+C.
+Open http://127.0.0.1:3000. API docs: http://127.0.0.1:8000/docs.
+Stop servers with Ctrl+C.
 
-## One reading, end to end
+## Scenarios and API
 
-1. `backend/simulator.py` generates reading #0 with 70% charge, 15.360 V,
-   +1.8 A, and 22.56°C. It includes an aware UTC timestamp and `charging` mode.
-2. FastAPI's lifespan starts one background task in `backend/main.py`. It seeds
-   that initial reading immediately and appends a new sample roughly every second
-   to a deque holding at most 120 readings. GET requests do not advance the simulator.
-3. `GET /telemetry` serializes a snapshot as
-   `{ "source": "simulator", "sample_interval_seconds": 1, "readings": [...] }`
-   and sets `Cache-Control: no-store`.
-4. `frontend/app/page.tsx` fetches `/telemetry` when mounted and polls one second
-   after each completed request. `next.config.ts` proxies the request to FastAPI
-   on port 8000, keeping browser requests on the same origin without CORS setup.
-5. The page validates the payload and updates the metric cards and SVG polyline.
-   Time maps to the horizontal axis; charge maps to a fixed 0–100% vertical axis.
-   For #0, the point is at x=56, y=106 (`260 - 70 × 2.2`).
+The existing simulator, `/telemetry` endpoint and dashboard now return complete,
+repeatable 45-minute runs instead of a wall-clock live stream. Each run contains
+46 readings (minute 0 through 45), so comparisons need no waiting or shared state.
 
-## Decisions and limits
+- **Normal**: initial charge 70%; normal eclipse from minute 10 up to minute 25.
+- **Battery Fault**: same eclipse, plus 60 W of extra load starting at minute 30.
+- Both use a 100 Wh battery, 60 W nominal load, and 90 W generation in sunlight
+  (zero in eclipse). Charge is bounded to 0–100%.
+- A reading at minute 11 describes the interval [10, 11]; the first affected fault
+  reading is minute 31. The eclipse therefore affects readings 11 through 25.
 
-- Deterministic waveforms make the slice easy to explain and test. The accelerated
-  120-second cycle ranges from 55% to 85% charge; it is illustrative, not a physically
-  accurate or energy-conserving battery model. Positive current means charging.
-- Monotonic elapsed time drives the model; UTC wall-clock timestamps label readings.
-- In-memory history keeps setup small. Restarting clears it. Use **one Uvicorn worker**:
-  multiple workers would each own an independent simulator. No database or hardware integration yet.
-- A small SVG avoids a chart-library dependency. On narrow screens the chart scrolls
-  horizontally so axis labels stay readable; its accessible description reports the latest value.
-- Polls never overlap. Requests time out after five seconds, retry automatically,
-  retain the last chart on failure, and are canceled on unmount. Old samples are marked stale.
-- Dependencies are captured in `frontend/package-lock.json` and `backend/requirements.lock.txt`.
+`GET /telemetry?scenario=normal&threshold=0.25`
 
-## Verify
+`GET /telemetry?scenario=battery_fault&threshold=0.25`
+
+The threshold is percentage points per minute, must be finite and between 0 and 5,
+and is **strictly exceeded** to count an anomalous interval. Invalid scenarios or
+thresholds return HTTP 422. The response contains both battery traces, illumination,
+per-reading excess drain and alerts, first alert time, injection time, and delay.
+Next.js proxies the same-origin browser request to port 8000; no CORS setup is needed.
+
+## Detector and a real example
+
+`nominal_change()` computes expected charge change:
+
+```
+(solar watts - nominal load watts) × minutes / 60 / capacity Wh × 100
+```
+
+That is +0.5 percentage points/minute in sunlight and −1 in eclipse.
+`Detector.observe(previous, actual, sunlight, minutes)` projects one interval from
+**previous measured charge**, compares it with the new measurement, and divides
+the difference by interval minutes. This avoids repeatedly counting an old charge
+deficit as a new fault. A non-exceeding interval resets the consecutive counter.
+The detector receives no scenario, injection time, or injected power draw.
+
+`run_scenario()` injects the load into the plant, passes readings into the detector,
+and only after detection calculates delay using the injection start time.
+The plotted expected trajectory is independently integrated from initial charge.
+
+At the default 0.25 threshold in Battery Fault:
+
+| Minute | Expected trajectory | Actual | Excess drain | Result |
+|---|---|---|---|---|
+| 30 | 62.5% | 62.5% | 0 pp/min | No anomaly |
+| 31 | 63.0% | 62.0% | 1 pp/min | First anomalous interval |
+| 32 | 63.5% | 61.5% | 1 pp/min | Second interval: first alert |
+
+For minute 32 the detector predicts 62.0 + 0.5 = 62.5%, compares with 61.5%, and
+gets 1 pp/min excess. The chart marks minute 32, and the evaluation reports
+32 − 30 = **2 minutes** delay. Normal eclipse loses 1 pp/min, exactly as expected,
+so it never increments the anomaly counter.
+
+Lower thresholds are more sensitive to measurement noise and model error; higher
+thresholds reduce those false alarms but may delay or miss weaker/gradual faults.
+In this deterministic, noiseless step-fault example, thresholds below 1 pp/min
+all alert at minute 32; thresholds at or above 1 miss it entirely. No false-alarm
+rate or noise robustness is claimed. Two consecutive intervals reject isolated
+spikes but require at least two samples to alert.
+
+## Frontend behavior
+
+The scenario and threshold selectors trigger `loadScenario()`. `parseTelemetry()`
+validates the response before updating actual/expected SVG lines, eclipse shading,
+and the first-alert marker. Selection changes cancel old requests and retries;
+a guard also ignores late results. Failed requests time out and retry. Chart labels
+remain readable through horizontal scrolling on small screens. This is simulated
+energy balance, not a validated battery chemistry or real spacecraft model.
+
+## Checks
 
 ```sh
 .venv/bin/python -m pytest backend/tests -q
@@ -65,11 +103,7 @@ npm run typecheck
 npm run build
 ```
 
-Verified: two backend tests, production compilation, live browser updates through
-the proxy, mobile layout without page overflow, and recovery from a simulated HTTP 503.
-Two independent subagents reviewed backend and frontend; their timing-test and
-mobile-label findings were fixed. The current Starlette test client emits a non-failing
-deprecation warning for its httpx adapter.
-
-Framework references: [Next.js installation](https://nextjs.org/docs/app/getting-started/installation)
-and [FastAPI lifespan](https://fastapi.tiangolo.com/advanced/events/).
+Five backend tests cover normal eclipse, fault detection, counter reset, threshold
+and interval handling, and API validation. Two read-only reviewers independently
+checked detection and the selector/API/chart path. The existing Starlette test
+adapter emits a non-failing httpx deprecation warning.
