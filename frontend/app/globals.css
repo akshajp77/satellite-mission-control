@@ -1,0 +1,38 @@
+:root { color-scheme: dark; font-family: Arial, Helvetica, sans-serif; background: #0a1119; color: #e8eff6; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1200px; margin: auto; padding: 0 36px 40px; }
+header { display: flex; justify-content: space-between; align-items: center; min-height: 90px; border-bottom: 1px solid #263340; }
+.brand { color: #60e7b0; font-size: 21px; font-weight: 700; text-decoration: none; letter-spacing: 1px; }
+.brand span { color: #b3c1ce; font-size: 16px; font-weight: 400; letter-spacing: 0; margin-left: 12px; }
+.badge { border: 1px solid #486153; color: #a6d9bf; padding: 8px 12px; border-radius: 4px; font-size: 12px; letter-spacing: 2px; }
+.intro { margin: 48px 0 32px; }
+.eyebrow { color: #60e7b0; font-size: 13px; letter-spacing: 2px; }
+h1 { font-size: clamp(32px, 5vw, 46px); letter-spacing: -1.6px; margin: 12px 0; }
+p { color: #a9bac9; line-height: 1.6; }
+.connection { display: flex; align-items: center; gap: 10px; font-size: 14px; margin-bottom: 20px; flex-wrap: wrap; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #efb55e; }
+.live { background: #60e7b0; }
+.muted { color: #98aaba; margin-left: auto; }
+.metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+article, .panel { background: #101b26; border: 1px solid #283744; border-radius: 8px; }
+article { padding: 22px; }
+article p { margin: 0 0 18px; font-size: 14px; }
+strong { font-family: ui-monospace, monospace; font-size: clamp(24px, 3vw, 34px); font-weight: 500; }
+small { font-size: 17px; color: #98aaba; }
+.panel { margin-top: 22px; padding: 28px; }
+.chart-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+h2 { font-size: 20px; margin: 0; }
+.chart-heading p { font-size: 14px; margin: 8px 0 0; }
+.mode { text-transform: capitalize; color: #60e7b0; font-size: 14px; background: #19352f; padding: 7px 12px; border-radius: 4px; }
+figure { margin: 16px 0 0; }
+.chart-scroll { overflow-x: auto; }
+svg { min-width: 900px; width: 100%; height: auto; display: block; }
+svg text { fill: #a9bac9; font: 14px ui-monospace, monospace; }
+.grid { stroke: #2b3b49; stroke-dasharray: 3 5; }
+figcaption { text-align: right; color: #a9bac9; font-size: 13px; }
+.empty { min-height: 280px; display: grid; place-items: center; color: #a9bac9; }
+footer { margin-top: 28px; color: #a9bac9; }
+footer span { font-size: 12px; letter-spacing: 1px; }
+footer p { font-size: 14px; }
+@media (max-width: 640px) { main { padding: 0 16px 24px; } .brand span { display: none; } .intro { margin-top: 32px; } .metrics { grid-template-columns: repeat(2, 1fr); gap: 10px; } article { padding: 16px; } .panel { padding: 16px; } .muted { margin-left: 0; width: 100%; } svg { min-height: 220px; } }
